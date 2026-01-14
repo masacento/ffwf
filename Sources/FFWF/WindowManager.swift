@@ -1,5 +1,7 @@
-import Cocoa
 import ApplicationServices
+import Cocoa
+
+private let axWindowNumberAttribute = "AXWindowNumber" as CFString
 
 class WindowManager: ObservableObject {
     static let shared = WindowManager()
@@ -84,8 +86,11 @@ class WindowManager: ObservableObject {
                     let axApp = AXUIElementCreateApplication(pid)
                     var windowsRef: CFTypeRef?
 
-                    guard AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-                          let axWindows = windowsRef as? [AXUIElement] else {
+                    guard
+                        AXUIElementCopyAttributeValue(
+                            axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+                        let axWindows = windowsRef as? [AXUIElement]
+                    else {
                         return
                     }
 
@@ -98,22 +103,34 @@ class WindowManager: ObservableObject {
                         // Get window title
                         var titleRef: CFTypeRef?
                         let title: String
-                        if AXUIElementCopyAttributeValue(axWindow, kAXTitleAttribute as CFString, &titleRef) == .success,
-                           let axTitle = titleRef as? String {
+                        if AXUIElementCopyAttributeValue(
+                            axWindow, kAXTitleAttribute as CFString, &titleRef) == .success,
+                            let axTitle = titleRef as? String
+                        {
                             title = axTitle
                         } else {
                             title = ""
+                        }
+
+                        // Get window number for stable matching with CGWindowList
+                        var windowNumberRef: CFTypeRef?
+                        var windowNumber: Int = -1
+                        if AXUIElementCopyAttributeValue(
+                            axWindow, axWindowNumberAttribute, &windowNumberRef) == .success,
+                            let axNumber = windowNumberRef as? NSNumber
+                        {
+                            windowNumber = axNumber.intValue
                         }
 
                         // Skip windows without titles and app name
                         guard !title.isEmpty || !appName.isEmpty else { continue }
 
                         let windowInfo = WindowInfo(
-                            id: 0, // Will be reassigned after sorting
+                            id: 0,  // Will be reassigned after sorting
                             title: title,
                             ownerName: appName,
                             processID: pid,
-                            windowNumber: 0,
+                            windowNumber: windowNumber,
                             icon: appIcon
                         )
 
@@ -130,6 +147,59 @@ class WindowManager: ObservableObject {
             // Wait for all apps to be processed
             group.wait()
 
+            // Build Z-order map (frontmost first) from CGWindowList
+            var zOrderIndexByKey: [String: Int] = [:]
+            var zOrderIndexByTitleKey: [String: Int] = [:]
+            if let windowListInfo = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+            {
+                for (index, info) in windowListInfo.enumerated() {
+                    guard let pid = info[kCGWindowOwnerPID as String] as? Int,
+                        let windowNumber = info[kCGWindowNumber as String] as? Int
+                    else { continue }
+                    let key = "\(pid):\(windowNumber)"
+                    if zOrderIndexByKey[key] == nil {
+                        zOrderIndexByKey[key] = index
+                    }
+                    if let windowName = info[kCGWindowName as String] as? String,
+                        !windowName.isEmpty
+                    {
+                        let titleKey = "\(pid):\(windowName)"
+                        if zOrderIndexByTitleKey[titleKey] == nil {
+                            zOrderIndexByTitleKey[titleKey] = index
+                        }
+                    }
+                }
+            }
+
+            // Sort by Z-order, then stable fallback by app/title
+            newWindows.sort { lhs, rhs in
+                let lhsKey = "\(lhs.processID):\(lhs.windowNumber)"
+                let rhsKey = "\(rhs.processID):\(rhs.windowNumber)"
+                let lhsTitleKey = "\(lhs.processID):\(lhs.title)"
+                let rhsTitleKey = "\(rhs.processID):\(rhs.title)"
+                let lhsZ = zOrderIndexByKey[lhsKey] ?? zOrderIndexByTitleKey[lhsTitleKey] ?? Int.max
+                let rhsZ = zOrderIndexByKey[rhsKey] ?? zOrderIndexByTitleKey[rhsTitleKey] ?? Int.max
+
+                if lhsZ != rhsZ {
+                    return lhsZ < rhsZ
+                }
+
+                if lhs.ownerNameLower != rhs.ownerNameLower {
+                    return lhs.ownerNameLower < rhs.ownerNameLower
+                }
+
+                if lhs.titleLower != rhs.titleLower {
+                    return lhs.titleLower < rhs.titleLower
+                }
+
+                if lhs.processID != rhs.processID {
+                    return lhs.processID < rhs.processID
+                }
+
+                return lhs.windowNumber < rhs.windowNumber
+            }
+
             // Reassign IDs after all windows collected
             for (index, window) in newWindows.enumerated() {
                 newWindows[index] = WindowInfo(
@@ -137,7 +207,7 @@ class WindowManager: ObservableObject {
                     title: window.title,
                     ownerName: window.ownerName,
                     processID: window.processID,
-                    windowNumber: index,
+                    windowNumber: window.windowNumber,
                     icon: window.icon
                 )
             }
@@ -167,16 +237,21 @@ class WindowManager: ObservableObject {
         let axApp = AXUIElementCreateApplication(window.processID)
         var windowsRef: CFTypeRef?
 
-        if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-           let windows = windowsRef as? [AXUIElement] {
+        if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &windowsRef)
+            == .success,
+            let windows = windowsRef as? [AXUIElement]
+        {
 
             // Try to find and focus the specific window
             for axWindow in windows {
                 var titleRef: CFTypeRef?
-                if AXUIElementCopyAttributeValue(axWindow, kAXTitleAttribute as CFString, &titleRef) == .success,
-                   let title = titleRef as? String,
-                   title == window.title {
-                    AXUIElementSetAttributeValue(axWindow, kAXMainAttribute as CFString, true as CFTypeRef)
+                if AXUIElementCopyAttributeValue(axWindow, kAXTitleAttribute as CFString, &titleRef)
+                    == .success,
+                    let title = titleRef as? String,
+                    title == window.title
+                {
+                    AXUIElementSetAttributeValue(
+                        axWindow, kAXMainAttribute as CFString, true as CFTypeRef)
                     AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
                     return
                 }
@@ -184,7 +259,8 @@ class WindowManager: ObservableObject {
 
             // If we didn't find exact match, just raise the first window
             if let firstWindow = windows.first {
-                AXUIElementSetAttributeValue(firstWindow, kAXMainAttribute as CFString, true as CFTypeRef)
+                AXUIElementSetAttributeValue(
+                    firstWindow, kAXMainAttribute as CFString, true as CFTypeRef)
                 AXUIElementPerformAction(firstWindow, kAXRaiseAction as CFString)
             }
         }

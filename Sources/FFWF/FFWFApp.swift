@@ -1,5 +1,5 @@
-import SwiftUI
 import Carbon
+import SwiftUI
 
 @main
 struct FFWFApp: App {
@@ -36,7 +36,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         if let button = statusItem?.button {
-            button.image = NSImage(systemSymbolName: "magnifyingglass.circle", accessibilityDescription: "FFWF Window Finder")
+            button.image = NSImage(
+                systemSymbolName: "magnifyingglass.circle",
+                accessibilityDescription: "FFWF Window Finder")
             button.action = #selector(handleStatusItemClick)
             button.target = self
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -47,11 +49,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Create menu for right-click (but don't assign it yet)
         menu = NSMenu()
-        menu?.addItem(NSMenuItem(title: "About FFWF", action: #selector(showAbout), keyEquivalent: ""))
+        menu?.addItem(
+            NSMenuItem(title: "About FFWF", action: #selector(showAbout), keyEquivalent: ""))
         menu?.addItem(NSMenuItem.separator())
-        menu?.addItem(NSMenuItem(title: "Settings...", action: #selector(showSettings), keyEquivalent: ","))
+        menu?.addItem(
+            NSMenuItem(title: "Settings...", action: #selector(showSettings), keyEquivalent: ","))
         menu?.addItem(NSMenuItem.separator())
-        menu?.addItem(NSMenuItem(title: "Quit FFWF", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu?.addItem(
+            NSMenuItem(
+                title: "Quit FFWF", action: #selector(NSApplication.terminate(_:)),
+                keyEquivalent: "q"))
 
         // Create search window
         configureSearchWindow()
@@ -82,19 +89,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !trusted {
             // Show alert after a short delay to ensure the app is fully loaded
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 let alert = NSAlert()
                 alert.messageText = "Accessibility Permission Required"
                 alert.informativeText = """
-                FFWF needs Accessibility permission to function properly.
+                    FFWF needs Accessibility permission to function properly.
 
-                Without this permission, FFWF cannot:
-                • Read the list of open windows
-                • Switch between windows
-                • Display window titles
+                    Without this permission, FFWF cannot:
+                    • Read the list of open windows
+                    • Switch between windows
+                    • Display window titles
 
-                Please grant Accessibility permission in System Settings.
-                """
+                    Please grant Accessibility permission in System Settings.
+                    """
                 alert.alertStyle = .warning
                 alert.addButton(withTitle: "Open System Settings")
                 alert.addButton(withTitle: "Quit")
@@ -103,20 +110,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
                 if response == .alertFirstButtonReturn {
                     // Open System Settings to Accessibility
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                    NSWorkspace.shared.open(
+                        URL(
+                            string:
+                                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+                        )!)
 
                     // Show follow-up instructions
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                         let followUp = NSAlert()
                         followUp.messageText = "Enable FFWF in Accessibility"
                         followUp.informativeText = """
-                        1. Click the lock icon and enter your password
-                        2. Find "FFWF" in the list
-                        3. Toggle the switch ON
-                        4. Quit and relaunch FFWF
+                            1. Click the lock icon and enter your password
+                            2. Find "FFWF" in the list
+                            3. Toggle the switch ON
+                            4. Quit and relaunch FFWF
 
-                        FFWF will continue running in the background, but won't work until you grant permission and restart.
-                        """
+                            FFWF will continue running in the background, but won't work until you grant permission and restart.
+                            """
                         followUp.alertStyle = .informational
                         followUp.addButton(withTitle: "OK")
                         followUp.runModal()
@@ -182,25 +193,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         var hotKeyID = EventHotKeyID()
         hotKeyID.id = 1
-        hotKeyID.signature = 0x46464657 // 'FFFW' as OSType
+        hotKeyID.signature = 0x4646_4657  // 'FFFW' as OSType
 
         var eventType = EventTypeSpec()
         eventType.eventClass = OSType(kEventClassKeyboard)
         eventType.eventKind = OSType(kEventHotKeyPressed)
 
         var handler: EventHandlerRef?
-        InstallEventHandler(GetApplicationEventTarget(), { (nextHandler, theEvent, userData) -> OSStatus in
-            guard let userData = userData else { return noErr }
-            let appDelegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
-            DispatchQueue.main.async {
-                appDelegate.togglePopover()
-            }
-            return noErr
-        }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        InstallEventHandler(
+            GetApplicationEventTarget(),
+            { (nextHandler, theEvent, userData) -> OSStatus in
+                guard let userData = userData else { return noErr }
+                let appDelegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
+                DispatchQueue.main.async {
+                    appDelegate.togglePopover()
+                }
+                return noErr
+            }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &handler)
 
         hotkeyEventHandler = handler
 
-        RegisterEventHotKey(hotkey.keyCode, hotkey.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotkeyRef)
+        RegisterEventHotKey(
+            hotkey.keyCode, hotkey.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotkeyRef)
     }
 
     @objc func hotkeyDidChange() {
@@ -215,7 +229,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem?.button {
             button.toolTip = tooltip
             button.setAccessibilityLabel("FFWF Window Finder")
-            button.setAccessibilityHelp("Click to search and switch windows, or press \(hotkey.displayString)")
+            button.setAccessibilityHelp(
+                "Click to search and switch windows, or press \(hotkey.displayString)")
         }
     }
 

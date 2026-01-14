@@ -44,10 +44,12 @@ struct ContentView: View {
 
         // Post announcement directly to the application
         DispatchQueue.main.async {
-            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-                .announcement: announcement,
-                .priority: NSAccessibilityPriorityLevel.high.rawValue
-            ])
+            NSAccessibility.post(
+                element: NSApp as Any, notification: .announcementRequested,
+                userInfo: [
+                    .announcement: announcement,
+                    .priority: NSAccessibilityPriorityLevel.high.rawValue,
+                ])
         }
     }
 
@@ -83,43 +85,48 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
-                        ForEach(Array(filteredWindows.enumerated()), id: \.element.id) { index, scoredWindow in
-                        WindowRow(
-                            window: scoredWindow.window,
-                            isSelected: index == selectedIndex,
-                            index: index + 1,
-                            total: allFilteredWindows.count
-                        )
-                        .id(index)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            selectedIndex = index
-                            selectWindow()
+                        ForEach(Array(filteredWindows.enumerated()), id: \.element.id) {
+                            index, scoredWindow in
+                            WindowRow(
+                                window: scoredWindow.window,
+                                isSelected: index == selectedIndex,
+                                index: index + 1,
+                                total: allFilteredWindows.count
+                            )
+                            .id(index)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                selectedIndex = index
+                                selectWindow()
+                            }
                         }
-                    }
 
-                    // "More results" button
-                    if hasMoreResults {
-                        Button(action: {
-                            resultLimit *= 2
-                        }) {
-                            HStack {
-                                Spacer()
-                                Text("Show more (\(allFilteredWindows.count - resultLimit) remaining)")
+                        // "More results" button
+                        if hasMoreResults {
+                            Button(action: {
+                                resultLimit *= 2
+                            }) {
+                                HStack {
+                                    Spacer()
+                                    Text(
+                                        "Show more (\(allFilteredWindows.count - resultLimit) remaining)"
+                                    )
                                     .font(.system(size: 12))
                                     .foregroundColor(.secondary)
-                                Spacer()
+                                    Spacer()
+                                }
+                                .padding(.vertical, 8)
                             }
-                            .padding(.vertical, 8)
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.clear)
                         }
-                        .buttonStyle(.plain)
-                        .listRowBackground(Color.clear)
-                    }
                     }
                     .listStyle(.plain)
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Window list")
-                    .accessibilityHint("Use arrow keys to navigate, Enter to switch to window, Escape to close")
+                    .accessibilityHint(
+                        "Use arrow keys to navigate, Enter to switch to window, Escape to close"
+                    )
                     .onChange(of: selectedIndex) { _, newValue in
                         withAnimation(.easeOut(duration: 0.1)) {
                             proxy.scrollTo(newValue, anchor: .center)
@@ -127,7 +134,7 @@ struct ContentView: View {
                     }
                     .onChange(of: searchQuery) { _, _ in
                         selectedIndex = 0
-                        resultLimit = 10 // Reset limit on new search
+                        resultLimit = 10  // Reset limit on new search
 
                         // Announce selected window immediately - speed is key
                         announceSelectedWindow()
@@ -143,10 +150,10 @@ struct ContentView: View {
             // Show popover immediately with cached data, then refresh
             searchQuery = ""
             selectedIndex = 0
-            resultLimit = 10 // Reset limit on open
+            resultLimit = 10  // Reset limit on open
 
             // Start background refresh while popover is visible
-            refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in
                 windowManager.refreshWindows()
             }
 
