@@ -16,7 +16,7 @@ struct FFWFApp: App {
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
-    var popover: NSPopover?
+    var searchWindow: NSWindow?
     var settingsWindow: NSWindow?
     var aboutWindow: NSWindow?
     var eventMonitor: Any?
@@ -53,10 +53,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu?.addItem(NSMenuItem.separator())
         menu?.addItem(NSMenuItem(title: "Quit FFWF", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
-        // Create popover
-        popover = NSPopover()
-        popover?.contentViewController = NSHostingController(rootView: ContentView(hideWindow: hidePopover))
-        popover?.behavior = .transient
+        // Create search window
+        configureSearchWindow()
 
         // Register global hotkey (Cmd+Shift+Space)
         registerGlobalHotkey()
@@ -69,6 +67,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Start loading windows immediately at startup
         WindowManager.shared.refreshWindows()
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidResignActive),
+            name: NSApplication.didResignActiveNotification,
+            object: nil
+        )
     }
 
     func checkAccessibilityPermission() {
@@ -141,25 +146,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func togglePopover() {
-        if let popover = popover {
-            if popover.isShown {
-                hidePopover()
-            } else {
-                showPopover()
-            }
+        if let window = searchWindow, window.isVisible {
+            hidePopover()
+        } else {
+            showPopover()
         }
     }
 
     func showPopover() {
-        if let button = statusItem?.button, let popover = popover {
-            // Position below menu bar icon
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
-        }
+        guard let window = searchWindow else { return }
+        centerSearchWindow(window)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     func hidePopover() {
-        popover?.performClose(nil)
+        searchWindow?.orderOut(nil)
     }
 
     func registerGlobalHotkey() {
@@ -257,5 +259,45 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return false
+    }
+
+    @objc private func appDidResignActive() {
+        hidePopover()
+    }
+
+    private func configureSearchWindow() {
+        if searchWindow != nil { return }
+
+        let contentView = ContentView(hideWindow: hidePopover)
+        let hostingController = NSHostingController(rootView: contentView)
+
+        let window = NSWindow(contentViewController: hostingController)
+        window.title = "FFWF"
+        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.setContentSize(NSSize(width: 600, height: 400))
+
+        searchWindow = window
+    }
+
+    private func centerSearchWindow(_ window: NSWindow) {
+        let size = window.frame.size
+        let screen = screenForCurrentPointer() ?? NSScreen.main
+        let screenFrame = screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? window.frame
+
+        let origin = NSPoint(
+            x: screenFrame.midX - size.width / 2,
+            y: screenFrame.midY - size.height / 2
+        )
+        window.setFrameOrigin(origin)
+    }
+
+    private func screenForCurrentPointer() -> NSScreen? {
+        let mouseLocation = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(mouseLocation) }
     }
 }
