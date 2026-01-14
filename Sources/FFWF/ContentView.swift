@@ -153,7 +153,7 @@ struct ContentView: View {
             resultLimit = 10  // Reset limit on open
 
             // Start background refresh while popover is visible
-            refreshTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { _ in
+            refreshTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
                 windowManager.refreshWindows()
             }
 

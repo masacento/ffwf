@@ -16,7 +16,14 @@ struct FFWFApp: App {
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     private let searchHotkeyID: UInt32 = 1
-    private let finderSwapHotkeyID: UInt32 = 2
+    private let functionKeyHotkeyBaseID: UInt32 = 10
+    private let functionKeyCodes: [UInt32] = [
+        UInt32(kVK_F1),
+        UInt32(kVK_F2),
+        UInt32(kVK_F3),
+        UInt32(kVK_F4),
+        UInt32(kVK_F5),
+    ]
 
     var statusItem: NSStatusItem?
     var searchWindow: NSWindow?
@@ -25,7 +32,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var eventMonitor: Any?
     var hotkeyRef: EventHotKeyRef?
     var hotkeyEventHandler: EventHandlerRef?
-    var finderSwapHotkeyRef: EventHotKeyRef?
+    var functionKeyHotkeyRefs: [EventHotKeyRef?] = Array(repeating: nil, count: 5)
     var menu: NSMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -186,9 +193,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             hotkeyRef = nil
         }
 
-        if let existingRef = finderSwapHotkeyRef {
-            UnregisterEventHotKey(existingRef)
-            finderSwapHotkeyRef = nil
+        for index in 0..<functionKeyHotkeyRefs.count {
+            if let existingRef = functionKeyHotkeyRefs[index] {
+                UnregisterEventHotKey(existingRef)
+                functionKeyHotkeyRefs[index] = nil
+            }
         }
 
         // Remove existing event handler if any
@@ -243,12 +252,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         RegisterEventHotKey(
             hotkey.keyCode, hotkey.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotkeyRef)
 
-        var finderHotKeyID = EventHotKeyID()
-        finderHotKeyID.id = finderSwapHotkeyID
-        finderHotKeyID.signature = 0x4646_4657  // 'FFFW' as OSType
+        for index in 0..<functionKeyCodes.count {
+            var functionHotKeyID = EventHotKeyID()
+            functionHotKeyID.id = functionKeyHotkeyBaseID + UInt32(index)
+            functionHotKeyID.signature = 0x4646_4657  // 'FFFW' as OSType
 
-        RegisterEventHotKey(
-            UInt32(kVK_F1), 0, finderHotKeyID, GetApplicationEventTarget(), 0, &finderSwapHotkeyRef)
+            let keyCode = functionKeyCodes[index]
+            RegisterEventHotKey(
+                keyCode,
+                0,
+                functionHotKeyID,
+                GetApplicationEventTarget(),
+                0,
+                &functionKeyHotkeyRefs[index]
+            )
+        }
     }
 
     @objc func hotkeyDidChange() {
@@ -260,8 +278,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         switch id {
         case searchHotkeyID:
             togglePopover()
-        case finderSwapHotkeyID:
-            WindowManager.shared.swapFinderWindows()
+        case functionKeyHotkeyBaseID..<(functionKeyHotkeyBaseID + UInt32(functionKeyCodes.count)):
+            let index = Int(id - functionKeyHotkeyBaseID)
+            WindowManager.shared.activateWindowForFunctionKey(functionKeyIndex: index)
         default:
             break
         }

@@ -57,6 +57,10 @@ class WindowManager: ObservableObject {
 
         print("🔄 WindowManager: Starting window refresh...")
 
+        let excludedBundleIdentifiers = Set(
+            AppConfigManager.shared.config.excludedBundleIdentifiers
+        )
+
         // Run window enumeration on background thread for speed
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
@@ -65,7 +69,8 @@ class WindowManager: ObservableObject {
             // Get running applications, filtering out background processes
             let runningApps = NSWorkspace.shared.runningApplications.filter { app in
                 // Skip background processes and daemons that never have user windows
-                app.activationPolicy == .regular || app.activationPolicy == .accessory
+                (app.activationPolicy == .regular || app.activationPolicy == .accessory)
+                    && !excludedBundleIdentifiers.contains(app.bundleIdentifier ?? "")
             }
 
             print("  Found \(runningApps.count) running apps to enumerate")
@@ -266,29 +271,63 @@ class WindowManager: ObservableObject {
         }
     }
 
-    func swapFinderWindows() {
-        guard
-            let finderApp = NSRunningApplication.runningApplications(
-                withBundleIdentifier: "com.apple.finder"
-            ).first
-        else {
-            return
-        }
+    func activateWindowForFunctionKey(functionKeyIndex: Int) {
+        guard functionKeyIndex >= 0 else { return }
 
-        let axApp = AXUIElementCreateApplication(finderApp.processIdentifier)
+        let config = AppConfigManager.shared.config
+        let key = "F\(functionKeyIndex + 1)"
+        guard let targetBundleIdentifier = config.functionKeySwitching[key] else { return }
+        guard
+            let app = NSRunningApplication.runningApplications(
+                withBundleIdentifier: targetBundleIdentifier
+            ).first
+        else { return }
+
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
         var windowsRef: CFTypeRef?
         guard
             AXUIElementCopyAttributeValue(
                 axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
             let windows = windowsRef as? [AXUIElement],
-            windows.count >= 2
+            !windows.isEmpty
         else {
             return
         }
 
-        finderApp.activate(options: [.activateIgnoringOtherApps])
+        var currentIndex: Int?
+        for (index, axWindow) in windows.enumerated() {
+            var mainRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(
+                axWindow, kAXMainAttribute as CFString, &mainRef) == .success,
+                let isMain = mainRef as? Bool,
+                isMain
+            {
+                currentIndex = index
+                break
+            }
+        }
 
-        let targetWindow = windows[1]
+        if currentIndex == nil {
+            for (index, axWindow) in windows.enumerated() {
+                var focusedRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(
+                    axWindow, kAXFocusedAttribute as CFString, &focusedRef) == .success,
+                    let isFocused = focusedRef as? Bool,
+                    isFocused
+                {
+                    currentIndex = index
+                    break
+                }
+            }
+        }
+
+        var targetIndex = min(functionKeyIndex, windows.count - 1)
+        if let currentIndex, currentIndex == targetIndex, windows.count > 1 {
+            targetIndex = (currentIndex + 1) % windows.count
+        }
+        let targetWindow = windows[targetIndex]
+
+        app.activate(options: [.activateIgnoringOtherApps])
         AXUIElementSetAttributeValue(
             targetWindow, kAXMainAttribute as CFString, true as CFTypeRef)
         AXUIElementPerformAction(targetWindow, kAXRaiseAction as CFString)
