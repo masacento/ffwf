@@ -15,6 +15,9 @@ struct FFWFApp: App {
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate {
+    private let searchHotkeyID: UInt32 = 1
+    private let finderSwapHotkeyID: UInt32 = 2
+
     var statusItem: NSStatusItem?
     var searchWindow: NSWindow?
     var settingsWindow: NSWindow?
@@ -22,6 +25,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var eventMonitor: Any?
     var hotkeyRef: EventHotKeyRef?
     var hotkeyEventHandler: EventHandlerRef?
+    var finderSwapHotkeyRef: EventHotKeyRef?
     var menu: NSMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -63,8 +67,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Create search window
         configureSearchWindow()
 
-        // Register global hotkey (Cmd+Shift+Space)
-        registerGlobalHotkey()
+        // Register global hotkeys (search + Finder swap)
+        registerGlobalHotkeys()
 
         // Don't show in Dock
         NSApp.setActivationPolicy(.accessory)
@@ -175,11 +179,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         searchWindow?.orderOut(nil)
     }
 
-    func registerGlobalHotkey() {
+    func registerGlobalHotkeys() {
         // Unregister existing hotkey if any
         if let existingRef = hotkeyRef {
             UnregisterEventHotKey(existingRef)
             hotkeyRef = nil
+        }
+
+        if let existingRef = finderSwapHotkeyRef {
+            UnregisterEventHotKey(existingRef)
+            finderSwapHotkeyRef = nil
         }
 
         // Remove existing event handler if any
@@ -192,7 +201,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let hotkey = HotkeySettings.shared.hotkey
 
         var hotKeyID = EventHotKeyID()
-        hotKeyID.id = 1
+        hotKeyID.id = searchHotkeyID
         hotKeyID.signature = 0x4646_4657  // 'FFFW' as OSType
 
         var eventType = EventTypeSpec()
@@ -202,12 +211,30 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         var handler: EventHandlerRef?
         InstallEventHandler(
             GetApplicationEventTarget(),
-            { (nextHandler, theEvent, userData) -> OSStatus in
-                guard let userData = userData else { return noErr }
+            { (_, theEvent, userData) -> OSStatus in
+                guard
+                    let userData = userData,
+                    let theEvent = theEvent
+                else { return noErr }
+
+                var hotKeyID = EventHotKeyID()
+                let status = GetEventParameter(
+                    theEvent,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hotKeyID
+                )
+
+                guard status == noErr else { return noErr }
+
                 let appDelegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
                 DispatchQueue.main.async {
-                    appDelegate.togglePopover()
+                    appDelegate.handleHotkey(id: hotKeyID.id)
                 }
+
                 return noErr
             }, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &handler)
 
@@ -215,11 +242,29 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         RegisterEventHotKey(
             hotkey.keyCode, hotkey.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotkeyRef)
+
+        var finderHotKeyID = EventHotKeyID()
+        finderHotKeyID.id = finderSwapHotkeyID
+        finderHotKeyID.signature = 0x4646_4657  // 'FFFW' as OSType
+
+        RegisterEventHotKey(
+            UInt32(kVK_F1), 0, finderHotKeyID, GetApplicationEventTarget(), 0, &finderSwapHotkeyRef)
     }
 
     @objc func hotkeyDidChange() {
-        registerGlobalHotkey()
+        registerGlobalHotkeys()
         updateTooltip()
+    }
+
+    private func handleHotkey(id: UInt32) {
+        switch id {
+        case searchHotkeyID:
+            togglePopover()
+        case finderSwapHotkeyID:
+            WindowManager.shared.swapFinderWindows()
+        default:
+            break
+        }
     }
 
     func updateTooltip() {

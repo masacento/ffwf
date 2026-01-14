@@ -265,4 +265,32 @@ class WindowManager: ObservableObject {
             }
         }
     }
+
+    func swapFinderWindows() {
+        guard
+            let finderApp = NSRunningApplication.runningApplications(
+                withBundleIdentifier: "com.apple.finder"
+            ).first
+        else {
+            return
+        }
+
+        let axApp = AXUIElementCreateApplication(finderApp.processIdentifier)
+        var windowsRef: CFTypeRef?
+        guard
+            AXUIElementCopyAttributeValue(
+                axApp, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+            let windows = windowsRef as? [AXUIElement],
+            windows.count >= 2
+        else {
+            return
+        }
+
+        finderApp.activate(options: [.activateIgnoringOtherApps])
+
+        let targetWindow = windows[1]
+        AXUIElementSetAttributeValue(
+            targetWindow, kAXMainAttribute as CFString, true as CFTypeRef)
+        AXUIElementPerformAction(targetWindow, kAXRaiseAction as CFString)
+    }
 }
